@@ -13,7 +13,7 @@
 
 ## 同梱画像を試す
 
-Windows の PowerShell と Python 3.12 での手順です。
+Windows の PowerShell での手順です。Python は 3.12 と 3.14 で動作を確認しています。以下は 3.12 の例で、3.14 を使う場合は `py -3.12` を `py -3.14` に置き換えてください。
 
 ```powershell
 git clone https://github.com/KoukiOg/muplay-fgo-tutorial.git
