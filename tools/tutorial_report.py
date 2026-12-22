@@ -3,7 +3,7 @@
 from html import escape
 from pathlib import Path
 
-from target import CALIB_DIR, ROOT, template
+from target import CALIB_DIR, ROOT, SAMPLE_DIR, tutorial_pair
 from tools.tutorial_assets import KEYS
 
 
@@ -25,10 +25,10 @@ def write_report(rows) -> Path:
         group = escape(button.source.parent.name)
         groups[group] = groups.get(group, 0) + 1
         name = escape(button.name)
-        crop = template(KEYS[button.name])
+        crop, _ = tutorial_pair(KEYS[button.name])
         link = (f'<a href="../{escape(crop.relative_to(ROOT).as_posix())}" target="_blank" '
                 'rel="noopener">切り抜き</a>' if crop.is_file() else "")
-        note = "　元画面から判定" if button.path == button.source else ""
+        note = "　同梱の検証用画面" if button.source.is_relative_to(SAMPLE_DIR) else "　手元の元画面"
         cards.append(f"""
         <article data-group="{group}">
           <h2><span>{number:02}</span> {group} / {name} {link}</h2>

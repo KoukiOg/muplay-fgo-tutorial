@@ -11,7 +11,19 @@
 .\.venv\Scripts\python.exe .\fgo_tutorial.py --assets
 ```
 
-`--assets` には撮影名と元画面・切り抜きの有無を表示します。画像ファイルの内容は `--check` で検査します。
+`--assets` は撮影名と画像の有無を表示します。「同梱」は公開版の `samples/`、「手元」は `template/` と `screens/` から読み込みます。画像ファイルの内容は `--check` で検査します。
+
+## 公開版の画像で試す
+
+GitHub 版は全32組を同梱しています。例として `samples/02_battle/03_attack.png` は照合用の切り抜き、`03_attack-screen.png` は切り抜きを画面内の所定位置に置いた検証用画像です。戦闘のカードや召喚結果の枠は番号で表現しています。
+
+```powershell
+.\.venv\Scripts\python.exe .\tools\match_check.py --samples --file .\samples\02_battle\03_attack-screen.png --top 1
+.\.venv\Scripts\python.exe .\fgo_tutorial.py --file .\samples\02_battle\03_attack-screen.png
+.\.venv\Scripts\python.exe .\fgo_tutorial.py --report --summon
+```
+
+同じ撮影名の画像を手元に保存すると、その組だけ手元の画像を優先します。片方が欠けた場合、同梱画像とは混ぜません。戦闘の固定部分を元画面から直接判定する5種類では切り抜きを省略できます。
 
 ## 画面を撮る
 
@@ -45,7 +57,7 @@
 | `06_summon` | `stop` | 召喚へ移動する案内。通常実行でも停止判定に必要 |
 | `06_summon` | `Summon11`、`SummonConfirm`、`SummonResult` | 専用バナー、決定、結果の「聖晶石消費ボーナス」 |
 
-`--run --summon` は、あらかじめ自分で用意した `06_summon` の4組を端末接続前に検査します。これらの画面が手元にない場合は、デモや保存画像で判定を試せます。実際の召喚を試さずに動作を確認する場合は自動テストを使ってください。
+`--run --summon` は `06_summon` の4組を端末接続前に検査します。実際の召喚を行わずに動作を確認する場合は `--check --summon` や自動テストを使ってください。
 
 ### 手で囲む場合とペイントを使う場合
 

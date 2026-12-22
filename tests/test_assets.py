@@ -25,7 +25,8 @@ class AssetTests(unittest.TestCase):
         self.folder.mkdir()
         self.addCleanup(shutil.rmtree, self.folder)
         self.enterContext(patch.multiple(target, TEMPLATE_DIR=self.folder / "template",
-                                         SCREEN_DIR=self.folder / "screens"))
+                                         SCREEN_DIR=self.folder / "screens",
+                                         SAMPLE_DIR=self.folder / "samples"))
         self.out = self.enterContext(redirect_stdout(io.StringIO()))
 
     def test_unique_names_and_valid_regions(self):
@@ -52,6 +53,21 @@ class AssetTests(unittest.TestCase):
         key = KEYS["Summon11"]
         self.assertTrue(np.array_equal(imread_u(target.screen(key)), img))
         self.assertTrue(np.array_equal(imread_u(target.template(key)), img[330:385, 686:916]))
+
+    def test_local_pair_never_silently_mixes_with_bundled_files(self):
+        key = KEYS["01_skip"]
+        folder = target.SAMPLE_DIR / "01_start"
+        folder.mkdir(parents=True)
+        pair = folder / "01_skip.png", folder / "01_skip-screen.png"
+        for path in pair:
+            path.touch()
+        self.assertEqual(target.tutorial_pair(key), pair)
+        local = target.template(key), target.screen(key)
+        local[0].parent.mkdir(parents=True)
+        local[0].touch()
+        self.assertEqual(target.tutorial_pair(key), local)
+        with self.assertRaisesRegex(TemplateError, "元画面"):
+            tutorial.load_buttons(target.open_device())
 
     def test_auto_cut_rejects_wrong_resolution_before_writing(self):
         with patch("sys.argv", ["cut", "01_skip", "--auto"]), \

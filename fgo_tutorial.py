@@ -15,7 +15,7 @@ from muplay import Device, MuplayError, OperationTimeout, ScreenUnreadableError,
 from muplay.vision import imread_u
 
 import target
-from target import BATTLE_POINTS, ROOT, RUN_DIR, open_device, screen, timestamp
+from target import BATTLE_POINTS, ROOT, RUN_DIR, open_device, timestamp
 from tools.fgo_vision import (STOP_WORDS, Button, card_columns, find_buttons, load_buttons, normalize,
                               ocr, read_text)
 from tools.images import save_png
@@ -52,7 +52,7 @@ SUMMON_ACTIONS = {
 
 def summon_marker(d, frame, name):
     """1280×720で撮った案内部分を同じ位置で照合する。暗転した背後のボタンは除外する。"""
-    path = target.template(KEYS[name])
+    path, _ = target.tutorial_pair(KEYS[name])
     if not path.is_file() or frame.shape[:2] != (720, 1280):
         return False
     sample = d.template(path)
@@ -197,7 +197,7 @@ def summon_frames(d, folder, timeout, waiting_for):
 def validate_summon_templates(d):
     """決定後に結果の見本がないと分かることを防ぐ。"""
     for name, (_, _, w, h) in SUMMON_AREAS.items():
-        path = target.template(KEYS[name])
+        path, _ = target.tutorial_pair(KEYS[name])
         image = d.template(path) if path.is_file() else None
         if (image is None or image.shape[:2] != (h, w)
                 or cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).std() < 5):
@@ -402,7 +402,7 @@ def summon_samples(d):
     validate_summon_templates(d)
     for name, expected in SUMMON_ACTIONS.items():
         key = KEYS[name]
-        button = Button(name, target.template(key), screen(key), SUMMON_AREAS[name])
+        button = Button(name, *target.tutorial_pair(key), SUMMON_AREAS[name])
         if not button.source.is_file():
             raise MuplayError(f"11連の元画面がありません　{button.source}")
         frame = d.template(button.source)
@@ -537,14 +537,17 @@ def show_assets():
     ready = 0
     for name, key in KEYS.items():
         missing = []
-        if not screen(key).is_file():
+        crop, source = target.tutorial_pair(key)
+        if not source.is_file():
             missing.append("元画面")
-        if name not in STATE_REGIONS and not target.template(key).is_file():
+        if name not in STATE_REGIONS and not crop.is_file():
             missing.append("切り抜き")
         if missing:
             status = "不足 " + "・".join(missing)
         else:
-            status = "元画面を使用" if name in STATE_REGIONS else "あり"
+            status = "同梱" if source.is_relative_to(target.SAMPLE_DIR) else "手元"
+            if name in STATE_REGIONS:
+                status += "（元画面を使用）"
             ready += 1
         print(f"{key}　{status}")
     print(f"登録済み {ready}/{len(KEYS)}　1280×720 の撮影例　python tools/cut.py 01_skip --auto")

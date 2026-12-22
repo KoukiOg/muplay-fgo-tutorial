@@ -11,6 +11,7 @@ __pycache__/
 /calib/
 /runs/
 *.png
+!/samples/*/*.png
 *.jpg
 *.jpeg
 *.webp

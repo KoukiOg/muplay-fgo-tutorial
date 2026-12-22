@@ -12,7 +12,7 @@ from muplay import Device, MuplayError, TemplateError
 from muplay.vision import match_multi, match_template
 
 import target
-from target import ROOT, screen
+from target import ROOT
 from tools.tutorial_assets import KEYS, REGIONS, STATE_REGIONS, SUMMON_AREAS
 
 OCR_SCRIPT = ROOT / "tools" / "read_screen.ps1"
@@ -80,8 +80,8 @@ def load_buttons(d: Device) -> list[Button]:
     shape = None
     for name in NAMES:
         key = KEYS[name]
-        source = screen(key)
-        path = source if name in STATE_REGIONS else target.template(key)
+        crop, source = target.tutorial_pair(key)
+        path = source if name in STATE_REGIONS else crop
         if not path.is_file():
             continue
         if not source.is_file():

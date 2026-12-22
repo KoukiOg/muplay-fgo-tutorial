@@ -11,6 +11,7 @@ from tools.tutorial_assets import canonical_key
 ROOT = Path(__file__).resolve().parent
 TEMPLATE_DIR = ROOT / "template"
 SCREEN_DIR = ROOT / "screens"
+SAMPLE_DIR = ROOT / "samples"
 CALIB_DIR = ROOT / "calib"
 RUN_DIR = ROOT / "runs"
 
@@ -41,6 +42,19 @@ def template(name: str) -> Path:
 
 def screen(name: str) -> Path:
     return SCREEN_DIR / f"{canonical_key(name)}-screen.png"
+
+
+def tutorial_pair(key: str) -> tuple[Path, Path]:
+    """撮り直したどちらか一方でもあれば、同梱版と混ぜずに手元の組を使う。"""
+    crop, source = template(key), screen(key)
+    if crop.is_file() or source.is_file():
+        return crop, source
+    group = SAMPLE_DIR / canonical_key(key).removeprefix("fgo/tutorial/")
+    sample = group.with_suffix(".png")
+    reference = group.with_name(group.name + "-screen.png")
+    if sample.is_file() or reference.is_file():
+        return sample, reference
+    return crop, source
 
 
 def result_dir() -> Path:

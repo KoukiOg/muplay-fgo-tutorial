@@ -27,7 +27,8 @@ class TutorialTests(unittest.TestCase):
         self.folder.mkdir()
         self.addCleanup(shutil.rmtree, self.folder)
         self.enterContext(patch.multiple(target, TEMPLATE_DIR=self.folder / "template",
-                                         SCREEN_DIR=self.folder / "screens"))
+                                         SCREEN_DIR=self.folder / "screens",
+                                         SAMPLE_DIR=self.folder / "samples"))
         self.enterContext(patch.object(tutorial, "POLL_INTERVAL", 0))
         self.adb = Mock(path="offline")
         self.adb.screen_size.return_value = (320, 180)
@@ -334,7 +335,9 @@ class SummonTests(unittest.TestCase):
         self.folder = Path(__file__).resolve().parent / f".tmp-{uuid4().hex}"
         self.folder.mkdir()
         self.addCleanup(shutil.rmtree, self.folder)
-        self.enterContext(patch.object(target, "TEMPLATE_DIR", self.folder / "template"))
+        self.enterContext(patch.multiple(target, TEMPLATE_DIR=self.folder / "template",
+                                         SCREEN_DIR=self.folder / "screens",
+                                         SAMPLE_DIR=self.folder / "samples"))
         self.enterContext(patch.object(tutorial, "POLL_INTERVAL", 0))
         self.device = Mock()
         self.device.app_current.return_value = tutorial.PACKAGE + "/.Main"

@@ -2,9 +2,9 @@
 
 [muplay](https://github.com/KoukiOg/muplay) を使って、日本版FGOの画面から次の操作を判定する Python サンプルです。画像照合と文字認識を組み合わせ、戦闘中の動くボタンは固定座標で扱います。
 
-**最初は `--demo` で試せます。** ゲーム画像、端末、ADB、Windows の文字認識は不要です。公開ファイルにゲームのスクリーンショットや個人のプレイ記録は含めていません。
+**日本版FGOの画面から切り出した32枚の見本と、対応する32枚の検証用画面を[同梱](samples/)しています。** ダウンロード後すぐに画像照合を試せます。撮影や実機操作は不要です。
 
-## デモを動かす
+## 同梱画像を試す
 
 Windows の PowerShell と Python 3.12 での手順です。
 
@@ -13,10 +13,39 @@ git clone https://github.com/KoukiOg/muplay-fgo-tutorial.git
 Set-Location muplay-fgo-tutorial
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe .\fgo_tutorial.py --demo
+.\.venv\Scripts\python.exe .\fgo_tutorial.py --assets
+.\.venv\Scripts\python.exe .\tools\match_check.py --samples --file .\samples\02_battle\03_attack-screen.png --top 1
 ```
 
-合成した画像を実際の判定関数に渡します。通常のボタン、暗転中のボタン、召喚の文字がある画面で判断が変わります。
+登録済みが `32/32`、照合の1位が `03_attack.png` になれば成功です。ここまでは ADB も OCR も使いません。タップ位置は照合範囲と別に [target.py](target.py) で指定します。
+
+Windows の日本語 OCR が使える場合は、次のコマンドで判定と一覧表示まで試せます。いずれも端末に接続しません。
+
+```powershell
+.\.venv\Scripts\python.exe .\fgo_tutorial.py --file .\samples\02_battle\03_attack-screen.png
+.\.venv\Scripts\python.exe .\fgo_tutorial.py --check --summon
+.\.venv\Scripts\python.exe .\fgo_tutorial.py --report --summon
+```
+
+最初のコマンドは `候補 Attack (1136, 609)` を表示します。`--report` が作る `calib/tutorial-check.html` を開くと、場面ごとの照合範囲とタップ候補を確認できます。
+
+### 収録画像について
+
+| 例 | 内容 |
+|---|---|
+| [カード選択の見本](samples/02_battle/04_cards.png) | 実画面の右下にある「戻る」の切り抜き |
+| [カード選択の検証用画面](samples/02_battle/04_cards-screen.png) | 「戻る」と選択指示を元の位置に配置した1280×720のテスト画像 |
+| [召喚結果の検証用画面](samples/06_summon/SummonResult-screen.png) | 11枠の表示を検査するため、絵柄の位置に番号を配置したテスト画像 |
+
+撮影時の全画面、入力した名前、実際の召喚結果は収録していません。検証用画面の背景やカードはテスト用です。実際の端末では演出や表示の違いがあるため、操作前に `--preview` で候補を確認してください。
+
+## 合成画像のデモとテスト
+
+`--demo` では合成した画像を判定関数に渡します。通常のボタン、暗転中のボタン、召喚の文字がある画面で判断が変わります。
+
+```powershell
+.\.venv\Scripts\python.exe .\fgo_tutorial.py --demo
+```
 
 ```text
 通常 SKIP (1140, 70)
@@ -25,7 +54,7 @@ py -3.12 -m venv .venv
 デモ終了（合成画像のみ・端末接続・タップなし）
 ```
 
-自動テストも合成画像と模擬端末で実行できます。
+自動テストは同梱画像、合成画像、模擬端末を使用します。
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -q
@@ -35,9 +64,7 @@ py -3.12 -m venv .venv
 
 実画面の判定には Windows の日本語 OCR と Windows PowerShell、端末からの撮影には ADB と MuMuPlayer を使います。基準解像度は 1280×720 です。接続先は `$env:MUPLAY_SERIAL` に設定できます。端末での使用前にゲームの利用規約を確認してください。
 
-1. `--assets` で撮影名と不足している画像を確認します。
-2. [撮影と点検の手順](docs/fgo_tutorial.md) に沿い、自分の元画面から見本を作ります。たとえば `01_skip` は右上に SKIP が表示された画面を使います。
-3. `--check` で見本の位置と OCR を点検します。`--report` で作成する `calib/tutorial-check.html` には、照合範囲とタップ候補を重ねて表示します。
+同梱の見本が自分の画面と合わないときは、[撮影と点検の手順](docs/fgo_tutorial.md) に沿って該当する組だけを差し替えられます。`cut.py` は手元の `template/` と `screens/` に保存し、スクリプトは同じ撮影名の手元の組を優先します。`samples/` はそのまま残ります。
 
 ```powershell
 .\.venv\Scripts\python.exe .\fgo_tutorial.py --assets
@@ -51,7 +78,7 @@ py -3.12 -m venv .venv
 ## 実行時の注意
 
 - `--run` が端末を操作します。停止用の見本 `stop` が必要です。通常は召喚前に停止します。画像や文字の認識には誤りがあり得ます。実行中は画面を確認し、中断するときは Ctrl+C を押してください。
-- **`--run --summon` は無償聖晶石30個を消費します。** 専用の4組の画像が必要です。チュートリアル11連を1回実施し、11枚がそろった結果を `template/tutorial/result/` に保存して終了します。自動で再試行しません。
+- **`--run --summon` は無償聖晶石30個を消費します。** 召喚判定用の4組も同梱しています。チュートリアル11連を1回実施し、11枚がそろった結果を `template/tutorial/result/` に保存して終了します。自動で再試行しません。
 - 引き継ぎナンバーの発行、データの初期化、繰り返し実行は行いません。撮影画像・記録・接続設定はローカルに保管してください。
 
 ## コードの読み方
