@@ -172,6 +172,17 @@ class TutorialTests(unittest.TestCase):
             self.assertIsNone(decide("聖晶石召喚").point)
             self.assertIsNone(decide("聖晶石1GET11回召喚").point)
 
+    def test_reward_text_appears_before_the_touch_prompt(self):
+        frame = self.frames["05_next"]
+        lines = [("聖晶石1GET", 160, 118), ("凶骨1GET", 160, 128), ("ピュアプリズム2GET", 160, 138)]
+        with patch.object(tutorial, "find_buttons", return_value={}):
+            self.assertIsNone(tutorial.decide(self.device, frame, [], lines, set()))
+            self.assertIsNone(tutorial.decide(self.device, frame, [], lines[:1], set()).point)
+            banner = lines + [("11回召喚", 160, 141)]
+            self.assertIsNone(tutorial.decide(self.device, frame, [], banner, set()).point)
+        with patch.object(tutorial, "find_buttons", return_value={"PleaseTouch01": (160, 162)}):
+            self.assertEqual(tutorial.decide(self.device, frame, [], lines, set()).name, "クエスト報酬")
+
     def test_name_is_optional_and_must_match_before_confirmation(self):
         frame = self.frames["02_skip_yes"]
         with patch.object(tutorial, "find_buttons", return_value={"NameEntry": (195, 90)}):

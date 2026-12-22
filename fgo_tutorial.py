@@ -304,6 +304,12 @@ def decide(d, frame, buttons, lines, selected, last=None, player=None, *, agree_
     # クエスト報酬の「聖晶石×1 GET!」でも聖晶石の文字が出る。
     reward = "PleaseTouch01" in found and "GET" in text
     if not reward and ("聖晶石" in text or "呼符" in text):
+        # 報酬が先に表示され、タッチ案内がまだ発光中のフレームでは何も押さない。
+        # 召喚の文言・停止用見本は上で優先済み。次の画面で案内を改めて確認する。
+        rows = [word for word, x, y in lines
+                if .4*w < x < .6*w and .6*h < y < .85*h and word.endswith("GET")]
+        if len(rows) >= 2 and any(re.fullmatch(r"聖晶石[0-9]+GET", word) for word in rows):
+            return None
         return Action("召喚アイテムの表示を検出")
     if "Loading" in found or "LOADING" in text:
         return None
