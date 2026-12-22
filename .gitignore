@@ -1,0 +1,17 @@
+/.venv/
+/platform-tools/
+/.muplay-serial
+/.env*
+/.vscode/
+__pycache__/
+*.py[cod]
+/tests/.tmp-*/
+/template/
+/screens/
+/calib/
+/runs/
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.log
