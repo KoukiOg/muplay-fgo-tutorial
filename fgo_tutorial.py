@@ -39,6 +39,8 @@ class Action:
 
 
 SUMMON_MENU = Action("召喚メニュー", (640, 606))
+AGREE_TERMS = Action("利用規約に同意", (837, 563))
+UPDATE_DATA = Action("データ更新開始", (837, 563))
 SUMMON_11 = Action("チュートリアル11連", (640, 559))
 SUMMON_CONFIRM = Action("チュートリアル11連の決定", (837, 591))
 SUMMON_RESULT = Action("11連結果の保存")
@@ -48,6 +50,33 @@ SUMMON_ACTIONS = {
     "SummonConfirm": SUMMON_CONFIRM,
     "SummonResult": SUMMON_RESULT,
 }
+
+
+def communicating(lines):
+    return any(re.search(r"CONNECT[I1L]NG|ダウンロ[ー一]?ド中", word) for word, _, _ in lines)
+
+
+def startup_action(frame, lines, *, agree_terms=False):
+    """初回起動のダイアログを見出し・左右の文言・ボタンの明暗で識別する。"""
+    if frame.shape[:2] != (720, 1280) or communicating(lines):
+        return None
+
+    def label(text, x, y):
+        return any(word == text and abs(cx-x) <= 20 and abs(cy-y) <= 14
+                   for word, cx, cy in lines)
+
+    for x in (443, 837):
+        area = frame[541:584, x-105:x+105]
+        if (area.min(axis=2) >= 180).mean() < .45 or (area.max(axis=2) < 75).mean() < .04:
+            return None
+    if (agree_terms and label("利用規約同意確認", 640, 133) and label("利用規約", 640, 447)
+            and label("同意しない", 443, 562) and label("同意する", 837, 563)):
+        return AGREE_TERMS
+    if (label("データ更新", 640, 133) and label("キャンセル", 443, 562)
+            and label("データ更新開始", 837, 563)
+            and any("ダウンロードサイズ" in word and 300 < y < 380 for word, _, y in lines)):
+        return UPDATE_DATA
+    return None
 
 
 def summon_marker(d, frame, name):
@@ -64,6 +93,8 @@ def summon_marker(d, frame, name):
 
 def summon_entry(d, frame, lines):
     """召喚の文字だけで進めず、チュートリアルの案内と専用バナーを確認する。"""
+    if communicating(lines):
+        return None
     if (any("召喚へ移動" in word for word, _, _ in lines)
             and summon_marker(d, frame, "stop")):
         return SUMMON_MENU
@@ -76,7 +107,7 @@ def summon_entry(d, frame, lines):
 
 def summon_confirmation(d, frame, lines):
     """専用の確認画面で、消費内訳が無償石30個だけの場合に限り決定できる。"""
-    if not summon_marker(d, frame, "SummonConfirm"):
+    if communicating(lines) or not summon_marker(d, frame, "SummonConfirm"):
         return None
 
     def row(y):
@@ -257,12 +288,16 @@ def choose_card(frame, columns, selected):
     return None
 
 
-def decide(d, frame, buttons, lines, selected, last=None, player=None):
+def decide(d, frame, buttons, lines, selected, last=None, player=None, *, agree_terms=False):
     """召喚の停止判定、前面の案内、通常の進行ボタンの順に調べる。"""
     h, w = frame.shape[:2]
     text = "".join(word for word, _, _ in lines)
+    if communicating(lines):
+        return None
     if any(word in text for word in STOP_WORDS):
         return Action("召喚に関する文字を検出")
+    if "利用規約" in text or "データ更新" in text:
+        return startup_action(frame, lines, agree_terms=agree_terms)
     found = find_buttons(d, frame, buttons)
     if "stop" in found:
         return Action("停止用の見本を検出")
@@ -445,6 +480,14 @@ def unchanged(d, frame, action, buttons=(), selected=(), last=None):
     require_fgo(d)
     if fresh.shape != frame.shape:
         return False
+    if action in (AGREE_TERMS, UPDATE_DATA):
+        # 案内文やダウンロードサイズが変わった場合も、いったん候補を取り消す。
+        # 直前に右下へ CONNECTING が出たときも候補を取り消す。
+        for roi in (np.s_[85:610, 185:1095], np.s_[625:720, 870:1280]):
+            delta = cv2.absdiff(frame[roi], fresh[roi])
+            if delta.mean() > 3 or (delta.max(axis=2) > 60).sum() > 80:
+                return False
+        return True
     if action.name in BATTLE_POINTS:
         # 動く文字や絵柄は比較しない。直前にも同じ戦闘画面であることを確認する。
         marker = "03_attack" if action.name == "Attack" else "04_cards"
@@ -478,12 +521,14 @@ def unchanged(d, frame, action, buttons=(), selected=(), last=None):
     return cv2.absdiff(frame[area], fresh[area]).mean() < 12
 
 
-def run_tutorial(d: Device, buttons, folder: Path, timeout: int, player=None, *, summon=False):
+def run_tutorial(d: Device, buttons, folder: Path, timeout: int, player=None, *, summon=False,
+                 agree_terms=False):
     """1回だけ進行。2枚続けて確認したボタンを1回押し、不明な画面は手動操作を待つ。"""
     previous = last_tap = None
     selected = set()
     deadline = time.monotonic() + timeout
     waiting = False
+    busy_since = None
     while True:
         require_fgo(d)
         try:
@@ -491,12 +536,26 @@ def run_tutorial(d: Device, buttons, folder: Path, timeout: int, player=None, *,
         except ScreenUnreadableError:
             frame = None  # ロード中の暗転ではタップしない
         lines = [] if frame is None else read_text(frame)
+        if communicating(lines):
+            if busy_since is None:
+                busy_since = time.monotonic()
+                log.info("通信・ダウンロード中のため待機します")
+            previous = None
+            if time.monotonic() - busy_since >= max(timeout, 900):
+                save_png(folder / "error" / "timeout.png", frame)
+                raise OperationTimeout("通信・ダウンロード待ちが上限に達しました")
+            time.sleep(POLL_INTERVAL)
+            continue
+        if busy_since is not None:
+            deadline += time.monotonic() - busy_since
+            busy_since = None
         if summon and frame is not None:
             entry = summon_entry(d, frame, lines)
             if entry is not None:
                 require_fgo(d)
                 return run_summon(d, frame, entry, folder, timeout)
-        action = None if frame is None else decide(d, frame, buttons, lines, selected, last_tap, player)
+        action = None if frame is None else decide(d, frame, buttons, lines, selected, last_tap,
+                                                   player, agree_terms=agree_terms)
         require_fgo(d)
         if action and action.point is None:
             path = folder / "before-summon.png"
@@ -511,6 +570,8 @@ def run_tutorial(d: Device, buttons, folder: Path, timeout: int, player=None, *,
                 and unchanged(d, frame, action, buttons, selected, last_tap)):
             log.info("タップ　%s　%s", action.name, action.point)
             d.tap(*action.point)
+            if action == AGREE_TERMS:
+                agree_terms = False
             if action.name == "名前入力":
                 time.sleep(.8)
                 require_fgo(d)
@@ -592,6 +653,8 @@ def main():
     modes.add_argument("--run", action="store_true", help="日本版FGOでチュートリアルを1回進める")
     parser.add_argument("--summon", action="store_true",
                         help="--run と併用でチュートリアル11連を1回実施し結果を保存（無償石30個）")
+    parser.add_argument("--agree-terms", action="store_true",
+                        help="利用規約に同意する場合のみ指定。--run 時に「同意する」を1回押す")
     parser.add_argument("--timeout", type=int, default=120, help="次の操作を待つ秒数（既定120）")
     parser.add_argument("--name", help="自動入力する主人公名（半角英数字1～12文字、既定は手動）")
     args = parser.parse_args()
@@ -625,7 +688,8 @@ def main():
             setup_logging(file=folder / "run.log", force=True)
             log.info("保存先 %s　中断は Ctrl+C", folder)
             with d:
-                run_tutorial(d, buttons, folder, args.timeout, args.name, summon=args.summon)
+                run_tutorial(d, buttons, folder, args.timeout, args.name, summon=args.summon,
+                             agree_terms=args.agree_terms)
             return
         if args.preview:
             with d:
@@ -646,9 +710,13 @@ def main():
                 list(summon_samples(d))
             return
         lines = read_text(frame)
+        if communicating(lines):
+            print("通信・ダウンロード中のため待機します（タップなし）")
+            return
         action = inspect_summon(d, frame, lines) if args.summon else None
         if action is None:
-            action = decide(d, frame, buttons, lines, set(), player=args.name)
+            action = decide(d, frame, buttons, lines, set(), player=args.name,
+                            agree_terms=args.agree_terms)
         if action is None:
             print("手動操作を待ちます（タップなし）")
         elif action == SUMMON_RESULT:

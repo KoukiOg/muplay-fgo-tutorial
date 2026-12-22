@@ -1,6 +1,7 @@
 """FGOチュートリアルで使う画像の照合と日本語の文字認識。"""
 
 import json
+import re
 import subprocess
 import unicodedata
 from dataclasses import dataclass
@@ -52,6 +53,17 @@ def read_text(frame):
     if scale > 1:
         frame = cv2.resize(frame, (1280, round(h * scale)), interpolation=cv2.INTER_CUBIC)
     lines = ocr(frame)
+    # 「データ」「ロード」の濁点・長音を OCR が落とすことがある。
+    if frame.shape[:2] == (720, 1280) and any(
+            re.fullmatch(r"[デテ][ー一]?タ更新", word) and abs(y-133) <= 14
+            for word, _, y in lines):
+        # 白いボタンの文字が全画面の読み取りで抜けたときは、ボタンの内側だけ読む。
+        for x in (319, 713):
+            if not any(abs(cx-x-124) <= 20 and abs(cy-563) <= 14 for _, cx, cy in lines):
+                lines.extend((word, cx+x, cy+535) for word, cx, cy in ocr(frame[535:592, x:x+247]))
+        lines = [(re.sub(r"^[デテ][ー一]?タ更新", "データ更新", word)
+                  .replace("ダウンロドサイズ", "ダウンロードサイズ"), x, y)
+                 for word, x, y in lines]
     # ゲームの背景に埋もれやすい右上・右下の白文字だけを別途読む。
     if not any(key in word for word, _, _ in lines for key in (*STOP_WORDS, "SKIP", "ATTACK")):
         rh, rw = frame.shape[:2]

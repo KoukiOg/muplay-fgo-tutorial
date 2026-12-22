@@ -330,6 +330,92 @@ class TutorialTests(unittest.TestCase):
         self.assertEqual(self.adb.mock_calls, [])
 
 
+class StartupTests(unittest.TestCase):
+    terms = [("利用規約同意確認", 640, 133), ("利用規約", 640, 447),
+             ("同意しない", 443, 562), ("同意する", 837, 563)]
+    update = [("データ更新", 640, 133), ("ダウンロードサイズ139GB", 640, 338),
+              ("キャンセル", 443, 562), ("データ更新開始", 837, 563)]
+
+    def setUp(self):
+        self.frame = np.zeros((720, 1280, 3), np.uint8)
+        for x in (443, 837):
+            self.frame[536:590, x-120:x+120] = 225
+            self.frame[545:578, x-80:x+80:5] = 15
+        self.d = Mock()
+        self.d.app_current.return_value = tutorial.PACKAGE + "/.Main"
+
+    def test_terms_require_explicit_opt_in_and_both_labels(self):
+        def choose(lines, agree=False):
+            return tutorial.decide(self.d, self.frame, [], lines, set(), agree_terms=agree)
+        self.assertIsNone(choose(self.terms))
+        self.assertEqual(choose(self.terms, True), tutorial.AGREE_TERMS)
+        self.assertIsNone(choose(self.terms[:-1], True))
+        self.assertIsNone(choose(self.terms[:2] + [("同意しない", 837, 563),
+                                                   ("同意する", 443, 562)], True))
+        self.assertIsNone(choose(self.terms + [("CONNECTING", 1090, 680)], True))
+
+    def test_update_requires_size_title_cancel_and_start_on_visible_buttons(self):
+        self.assertEqual(tutorial.startup_action(self.frame, self.update), tutorial.UPDATE_DATA)
+        for i in range(len(self.update)):
+            self.assertIsNone(tutorial.startup_action(self.frame, self.update[:i]+self.update[i+1:]))
+        self.assertIsNone(tutorial.startup_action(self.frame // 3, self.update))
+        self.assertIsNone(tutorial.startup_action(self.frame[:360], self.update))
+
+    def test_ocr_rechecks_missing_buttons_and_tolerates_dropped_diacritics(self):
+        rows = [("テタ更新", 640, 133), ("ダウンロドサイズ139GB", 640, 338)]
+        with patch("tools.fgo_vision.ocr", side_effect=[
+                rows, [("キャンセル", 124, 28)], [("テータ更新開始", 124, 28)], []]):
+            actual = tutorial.read_text(self.frame)
+        self.assertEqual(tutorial.startup_action(self.frame, actual), tutorial.UPDATE_DATA)
+
+    def test_communication_indicator_blocks_other_visible_actions(self):
+        for word in ("CONNECTING", "CONNECT1NG", "CONNECTLNG", "ダウンロード中", "ダウンロド中"):
+            with self.subTest(word=word):
+                lines = [(word, 1100, 675), ("SKIP", 1197, 40)]
+                self.assertIsNone(tutorial.decide(self.d, self.frame, [], lines, set()))
+                self.assertIsNone(tutorial.startup_action(self.frame, self.update + lines))
+
+    def test_connection_wait_has_a_limit(self):
+        self.d.screenshot.return_value = self.frame
+        with patch.object(tutorial, "read_text", return_value=[("CONNECTING", 1100, 675)]), \
+                patch.object(tutorial.time, "sleep"), patch.object(tutorial, "save_png"), \
+                patch.object(tutorial.time, "monotonic", side_effect=[0, 1, 902]), \
+                self.assertRaises(OperationTimeout):
+            tutorial.run_tutorial(self.d, [], Path(), 120)
+        self.d.tap.assert_not_called()
+
+    def test_changed_dialog_is_not_tapped(self):
+        fresh = self.frame.copy()
+        fresh[325:346, 700:725] = 255
+        self.d.screenshot.return_value = fresh
+        self.assertFalse(tutorial.unchanged(self.d, self.frame, tutorial.UPDATE_DATA))
+        fresh = self.frame.copy()
+        cv2.putText(fresh, "CONNECTING", (968, 680), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+        self.d.screenshot.return_value = fresh
+        self.assertFalse(tutorial.unchanged(self.d, self.frame, tutorial.UPDATE_DATA))
+        self.d.tap.assert_not_called()
+
+    def test_busy_screen_cancels_candidates_and_excludes_download_from_timeout(self):
+        busy = [("ダウンロード中", 80, 640), ("CONNECTING", 1100, 675)]
+        self.d.screenshot.return_value = self.frame
+        # 待機の直前と直後の候補を「2回連続」と数えない。模擬通信は150秒。
+        frames = [self.update, self.update + busy, self.update, [("召喚", 640, 333)]]
+        with patch.object(tutorial, "read_text", side_effect=frames), \
+                patch.object(tutorial.time, "sleep"), patch.object(tutorial, "save_png"), \
+                patch.object(tutorial.time, "monotonic", side_effect=[0, 1, 2, 2, 152, 152]):
+            tutorial.run_tutorial(self.d, [], Path(), 120, summon=True)
+        self.d.tap.assert_not_called()
+
+    def test_terms_only_once_in_one_run(self):
+        self.d.screenshot.return_value = self.frame
+        frames = [self.terms, self.terms, self.update, self.update,
+                  self.terms, self.terms, [("召喚", 640, 333)]]
+        with patch.object(tutorial, "read_text", side_effect=frames), \
+                patch.object(tutorial.time, "sleep"), patch.object(tutorial, "save_png"):
+            tutorial.run_tutorial(self.d, [], Path(), 120, agree_terms=True)
+        self.assertEqual(self.d.tap.call_args_list, [call(837, 563), call(837, 563)])
+
+
 class SummonTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(__file__).resolve().parent / f".tmp-{uuid4().hex}"
